@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
+import http from 'node:http';
 import { Operations } from './operations';
 import { installIdentity } from './identity';
 import { assertDemoDeployment, demoMode, DEMO_ROLES, seedDemoUniversity } from './demo';
@@ -80,20 +81,37 @@ test('demo role entry creates real RBAC sessions only on approved demo host', as
   const server = app.listen(0, '127.0.0.1');
   await new Promise<void>(resolve => server.once('listening', resolve));
   const base = 'http://127.0.0.1:' + (server.address() as any).port;
-  const call = async (url: string, method = 'GET', body?: object, session?: { cookie: string, csrf: string }, hostname = 'hiau-demo.totag.network') => {
-    const response = await fetch(base + url, {
-      method,
-      headers: {
-        Origin: 'http://localhost', Host: hostname,
-        ...(body ? { 'Content-Type': 'application/json' } : {}),
-        ...(session ? { Cookie: session.cookie, 'X-CSRF-Token': session.csrf } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
+  const call = (url: string, method = 'GET', body?: object, session?: { cookie: string, csrf: string }, hostname = 'hiau-demo.totag.network'): Promise<{status:number,data:any,cookie:string}> =>
+    new Promise((resolve, reject) => {
+      // Use node:http rather than fetch; undici may replace the Host header.
+      const payload = body ? JSON.stringify(body) : undefined;
+      const request = http.request({
+        hostname:'127.0.0.1', port:(server.address() as any).port,
+        path:url, method,
+        headers: {
+          Host: hostname,
+          Origin: 'http://localhost',
+          ...(payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {}),
+          ...(session ? { Cookie: session.cookie, 'X-CSRF-Token': session.csrf } : {}),
+        },
+      }, response => {
+        const chunks: Buffer[] = [];
+        response.on('data', chunk => chunks.push(Buffer.from(chunk)));
+        response.on('end', () => {
+          let data: any = {};
+          try { data = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
+          resolve({
+            status: response.statusCode || 0,
+            data,
+            cookie: String(response.headers['set-cookie']?.[0] || ''),
+          });
+        });
+        response.on('error', reject);
+      });
+      request.on('error', reject);
+      request.end(payload);
     });
-    let data: any = {};
-    try { data = await response.json(); } catch {}
-    return { status: response.status, data, cookie: response.headers.get('set-cookie') || '' };
-  };
+
   try {
     assert.equal((await call('/api/demo/status', 'GET', undefined, undefined, 'hiau-staging.totag.network')).status, 404);
     assert.equal((await call('/api/demo/status')).status, 200);
