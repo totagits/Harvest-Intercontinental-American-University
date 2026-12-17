@@ -7,8 +7,10 @@ on:
     branches:
       - staging
     paths:
-      - 'server/demo.ts'
-      - 'server/demo.test.ts'
+      - 'server/demo*.ts'
+      - 'Dockerfile.demo'
+      - 'package*.json'
+      - 'src/WorkspaceApp.tsx'
       - 'server/identity.ts'
       - 'server.ts'
       - 'src/App.tsx'
@@ -24,6 +26,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Set up Node 24
         uses: actions/setup-node@v4
         with:
@@ -31,9 +35,31 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Audit the locked dependencies
+        run: |
+          npm audit --audit-level=high
+          npm audit --omit=dev --audit-level=high
       - name: Typecheck
         run: npm run lint
       - name: Isolated demo safety and role tests
-        run: node --import tsx --test server/demo.test.ts
+        run: node --import tsx --test server/demo*.test.ts
       - name: Build
         run: npm run build
+      - name: Check the isolated Coolify image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/demo/hiau-university-isolated'
+        run: |
+          set -eu
+          docker build --file Dockerfile.demo --tag hiau-demo:test .
+          docker run -d --name demo --read-only --memory=384m \
+            -e SOURCE_COMMIT="$GITHUB_SHA" -v hiau-demo-data:/var/lib/hiau-demo-data \
+            -p 127.0.0.1:3100:3000 hiau-demo:test
+          trap 'docker logs demo; docker rm -f demo; docker volume rm hiau-demo-data' EXIT
+          root=http://127.0.0.1:3100
+          host=hiau-demo.totag.network
+          curl -fsS --retry 8 --retry-connrefused "$root/api/health" > health.json
+          jq -e --arg sha "$GITHUB_SHA" '.isolated and .demo and .commit == $sha' health.json
+          curl -fsS -H "Host: $host" "$root/demo/" | grep 'id="root"'
+          curl -fsS -H "Host: $host" "$root/api/demo/status" | jq -e '.sharedPilot == false and (.roles|length) == 7'
+          curl -fsS -H "Host: $host" -H "Origin: https://$host" -H 'Content-Type: application/json' \
+            -d '{"role":"student"}' "$root/api/demo/enter" | jq -e '.user.role == "student"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' "$root/api/demo/status")" = 404
