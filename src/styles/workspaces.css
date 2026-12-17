@@ -396,3 +396,33 @@
     font-size: 14px;
   }
 }
+
+.hiau-demo {
+  --campus-accent: #4a1249;
+  --campus-bg: #faf8fb;
+  --campus-text: #35103b;
+  --campus-muted: #65586c;
+  --campus-border: #e5dce8;
+  --campus-soft: #f4eef6;
+  background: var(--campus-bg);
+  color: var(--campus-text);
+}
+.hiau-demo .ws-header { border-bottom: 3px solid #c39a53; }
+.hiau-demo .ws-sidebar { background: #fff; }
+.hiau-demo .ws-sidebar button.active { background: var(--campus-accent); }
+.hiau-demo .ws-sidebar button:not(.active):hover { background: var(--campus-soft); }
+.hiau-demo .ws-brand svg, .hiau-demo .ws-metrics strong { color: var(--campus-accent); }
+.hiau-demo .ws-brand small, .hiau-demo .ws-eyebrow, .hiau-demo .ws-sidebar-note { color: var(--campus-muted); }
+.hiau-demo .ws-mobile-nav select, .hiau-demo .campus-form > * { min-width: 0; }
+.hiau-demo .ws-page-head, .hiau-demo .ws-header { gap: 12px; }
+.hiau-demo .ws-page-head { flex-wrap: wrap; }
+.hiau-demo .ws-metrics > div { overflow-wrap: anywhere; }
+.hiau-demo .ws-header .campus-button { flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 700px) {
+  .hiau-demo .ws-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .hiau-demo .ws-header { height: auto; min-height: 76px; padding-block: 10px; }
+  .hiau-demo .ws-brand small { letter-spacing: .04em; }
+}
+@media print {
+  .hiau-demo::before { content: "FICTIONAL DEMO • NO ACADEMIC OR FINANCIAL VALUE"; display: block; font-weight: bold; }
+}

@@ -1,42 +1,21 @@
-# HIAU university operations demonstration — isolated rollout
+# HIAU isolated university demonstration
 
-## Status
-Feature branch: `demo/hiau-university-isolated` based on staging. Not approved for public deployment until isolation and live acceptance tests pass.
+Deploy only the branch `demo/hiau-university-isolated` as a separate Coolify application using `/Dockerfile.demo`, internal port 3000 and one replica. Keep PR 181 separate from institutional staging and main. Route HTTPS only to `https://hiau-demo.totag.network`. The root redirects to `/demo/`. Check `/api/health` for demo and isolated flags, then verify the running revision against Coolify.
 
-This demo **reuses HIAU's existing operational React workspaces and the server-side role permission checks**. It is not a stand-alone static mock-up.
+The image sets production mode, the exact demo URL, `HIAU_DEMO_MODE=isolated` and `DATA_DIR=/var/lib/hiau-demo-data`. Use only an empty dedicated directory or fresh named volume. Do not attach university data, shared variables, identity bootstrap, messaging, payment or cloud credentials. A nonempty directory or linked path prevents startup. The server builds a fresh SQLite operations and identity database in memory per visit. No visitor records are stored on the volume. Restarting the container ends all visits.
 
-## Intended environment
-- Dedicated Coolify application, separate volume/storage and no production/staging database mounts.
-- Set `NODE_ENV=production`, `HIAU_DEMO_MODE=isolated`, `APP_URL=https://hiau-demo.totag.network`, `DATA_DIR=/var/lib/hiau-demo-data`.
-- DNS and TLS for `hiau-demo.totag.network` must be configured independently.
-- Do not set institutional bootstrap values `INITIAL_ADMIN_EMAIL` or `INITIAL_ADMIN_TOKEN_HASH`; keep SMTP, SMS, payment provider, AWS and other external integration credentials absent.
-- App startup must refuse invalid host, data path or credential configuration. Demo API must be unavailable in other deployments.
-- For the initial pilot, restrict access to TOTAG staff and supervised prospects: the database is shared across visitors. **Do not publish publicly** until per-visitor isolation and safe reset are implemented.
+## Visitor boundaries
 
-## Entry
-Navigate to `https://hiau-demo.totag.network/demo/` after isolated deployment. Select a fictional university role. A dedicated server endpoint mints a short-lived session only for accounts seeded into the demo database. Browser input cannot pick arbitrary user IDs.
+One browser profile shares a visit across tabs. Use a separate browser profile or private window for an independent visitor. Role changes rotate the secure session cookie. Reset and logout release both databases. Idle visits expire after 30 minutes and total visit length is 45 minutes. Up to 48 visits may run concurrently with 400 writes per visit. Capacity exhaustion fails closed. The server mounts only the role, academic, finance, student and task workflows. Institutional intake, invitations, backups, external integrations and publishing are unavailable. Use fictional data only.
 
-## Seven roles
-University Administrator, Admissions Officer, Registrar, Academic Dean, Lecturer, Bursar / Finance, University Student.
+## Acceptance
 
-## Fictional test records
-- Fictional Information Systems program, Spring 2027 term and two demo course sections.
-- Fictional admitted student Amina Example with one published grade, registrations, a demo invoice and partial demo payment.
-- Fictional applicant Jordan Sample ready for admissions review.
-- All numbers are simulated illustrations, **not HIAU's authorized tuition, curriculum, admission or accreditation information**.
+Run `npm ci`, `npm audit`, `npm audit --omit=dev`, `npm run lint`, `npm test` and `npm run build` with Node 24. The server/demoServer.test.ts integration test exercises two independent sessions, all seven roles, authorization, reset and expiry.
 
-## Required end-to-end acceptance
-- Admissions: submitted application → review/decision, consistent state in registrar queue.
-- Registrar: student linking → registration/planning → add/drop → grade/transcript handling.
-- Finance: invoice → simulated payment/reconciliation → statement update.
-- Faculty: section → grading/attendance assessment, student-visible result only when published.
-- Student: own records only, course plan, statement, grades and printable material clearly marked demo.
-- Role switching preserves DB state for guided demos while server APIs enforce authorization; negative tests must reject cross-role/cross-student requests.
-- Browser refresh and login/session expiry work; mobile/tablet/desktop layouts, loading/errors and TLS validated.
-- CI and live browser acceptance recorded, including cross-environment isolation and blocked integration egress.
+1. Check HTTPS, host routing, no indexing, root redirect, role entry and refresh on desktop and mobile.
+2. Approve Jordan Sample in Admissions. Verify a second visitor still sees a submitted application. Admit and register Jordan as Registrar. Post a tuition invoice in Finance and check duplicate protection.
+3. Record a fictional receipt for Amina against the $300 balance. Reconcile as Administrator and verify the reduced student balance.
+4. Submit a DEMO-110 grade as Lecturer. Confirm it remains hidden until the Registrar publishes it. Add DEMO-120 as Student, review and commit as Registrar, then verify the Dean roster.
+5. Reset and verify pristine records. Do not treat a passing build as live acceptance.
 
-## Release gates
-No claim of production readiness before automated tests, live browser inspection and review. Do not merge demo work to institutional staging/main by default. Run a distinct Coolify app from the demo branch only.
-
-## Outstanding
-Per-visitor tenant isolation and reset, full financial/admissions inter-role workflow acceptance, simulated external integration lockout tests, and verified deployment. Until then this is a controlled pilot.
+If isolation, routing or health fails, stop only the demo application. Redeploy a previously verified isolated commit or leave the demo stopped. Never redirect visitors to institutional staging.

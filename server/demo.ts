@@ -34,7 +34,7 @@ export function assertDemoDeployment() {
     throw new Error('Refusing HIAU demonstration startup: dedicated HTTPS host, isolated absolute demo DATA_DIR, production runtime and no institutional bootstrap are required.');
   }
   const externalCredentialPrefixes = [
-    'SMTP_', 'TWILIO_', 'SOXARA_', 'TEXTBEE_', 'AWS_ACCESS_KEY',
+    'SMTP_', 'TWILIO_', 'SOXARA_', 'TEXTBEE_', 'AWS_', 'DATABASE_URL', 'POSTGRES_', 'MAIL_', 'BILLING_', 'GOOGLE_', 'OPENAI_API_KEY',
     'S3_', 'PAYMENT_', 'MTN_MOMO_', 'ORANGE_MONEY_',
     'RESEND_', 'CALDAV_', 'GEMINI_', 'VAPID_', 'WEB_PUSH_',
     'LECTURE_CAPTURE_', 'OCCUPANCY_FEED_', 'BACKUP_ENCRYPTION_',
@@ -90,10 +90,15 @@ export function seedDemoUniversity(store: Operations) {
     store.run('INSERT INTO terms(id,code,title,start_date,end_date,status,max_credits,created_at) VALUES(?,?,?,?,?,?,?,?)',
       term, 'DEMO-2027-SPR', 'Fictional Spring Semester 2027', '2027-01-11', '2027-05-15', 'open', 21, timestamp);
     store.run('INSERT INTO courses(id,code,title,credits,fee_cents,created_at) VALUES(?,?,?,?,?,?)',
-      firstCourse, 'DEMO-101', 'Introduction to Information Systems (Fictional)', 3, 22500, timestamp);
+      firstCourse, 'DEMO-101', 'Introduction to Information Systems (Fictional)', 3, 7500, timestamp);
     store.run('INSERT INTO courses(id,code,title,credits,fee_cents,created_at) VALUES(?,?,?,?,?,?)',
-      secondCourse, 'DEMO-110', 'University Research Methods (Fictional)', 3, 22500, timestamp);
-    for (const course of [firstCourse, secondCourse])
+      secondCourse, 'DEMO-110', 'University Research Methods (Fictional)', 3, 7500, timestamp);
+    const elective = uuid();
+    store.run('INSERT INTO courses(id,code,title,credits,fee_cents,created_at) VALUES(?,?,?,?,?,?)',
+      elective, 'DEMO-120', 'Data Management (Fictional)', 3, 7500, timestamp);
+    store.run('INSERT INTO sections(id,course_id,term_id,lecturer_id,code,capacity,delivery_mode,location,classroom,online_classroom,schedule,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      uuid(), elective, term, user('dean').id, 'C', 24, 'classroom','Demo Campus','Room D-120','','Friday 10:00–12:00',timestamp);
+    for (const course of [firstCourse, secondCourse, elective])
       store.run('INSERT INTO program_requirements(program_id,course_id) VALUES(?,?)',program,course);
     store.run('INSERT INTO sections(id,course_id,term_id,lecturer_id,code,capacity,delivery_mode,location,classroom,online_classroom,schedule,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
       firstSection, firstCourse, term, user('lecturer').id, 'A', 35, 'hybrid','Demo Campus','Room D-101','Demo Virtual Room','Monday 09:00–11:00',timestamp);
@@ -108,6 +113,10 @@ export function seedDemoUniversity(store: Operations) {
     for (const [registrationId, sectionId] of [[registrationOne,firstSection],[registrationTwo,secondSection]])
       store.run('INSERT INTO registrations(id,student_id,section_id,status,created_at,updated_at) VALUES(?,?,?,?,?,?)',
         registrationId,student,sectionId,'enrolled',timestamp,timestamp);
+    store.run('INSERT INTO grade_schemes VALUES(?,?,?,?,?)',uuid(),'Fictional grading scale',JSON.stringify([
+      {min:90,letter:'A',points:4,passed:true},{min:80,letter:'B',points:3,passed:true},
+      {min:70,letter:'C',points:2,passed:true},{min:0,letter:'F',points:0,passed:false},
+    ]),user('registrar').id,timestamp);
     store.run('INSERT INTO grades(id,registration_id,score,status,letter,points,passed,entered_by,published_by,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
       uuid(),registrationOne,86,'published','B',3,1,user('lecturer').id,user('registrar').id,timestamp);
     store.run('INSERT INTO invoices(id,student_id,term_id,number,amount_cents,due_date,posted_by,created_at) VALUES(?,?,?,?,?,?,?,?)',

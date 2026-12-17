@@ -2,7 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Operations } from './server/operations';
-import { assertDemoDeployment, demoMode, seedDemoUniversity } from './server/demo';
+import { assertDemoDeployment, demoMode } from './server/demo';
 import { installIdentity } from './server/identity';
 import { installPlatform } from './server/platform';
 import { installWorkspaces } from './server/workspaces';
@@ -24,12 +24,21 @@ import {installPartnerDistribution} from './server/partnerDistribution';
 import {installPartnerEvents} from './server/partnerEvents';
 import {ensureStagingAcceptanceStudent} from './server/stagingAcceptanceStudent';
 
+import {createDemoServer} from './server/demoServer';
 assertDemoDeployment();
+if (demoMode()) {
+  const demo = createDemoServer();
+  demo.app.listen(Number(process.env.PORT) || 3000, '0.0.0.0', () => console.log('HIAU isolated demo ready'));
+} else {
+  startInstitution();
+}
+
+function startInstitution() {
 const root = path.dirname(fileURLToPath(import.meta.url));
 const directory = process.env.DATA_DIR || path.join(root, 'data');
 const operations = new Operations(directory);
 operations.migrateLegacy();
-seedDemoUniversity(operations);
+
 let users = operations.users();
 const stagingAcceptanceStudent=ensureStagingAcceptanceStudent(operations,users);
 if(stagingAcceptanceStudent.created)
@@ -40,15 +49,6 @@ if(stagingAcceptanceStudent.created)
     stagingAcceptanceStudent.termTitle,
   );
 const app = express();
-if (demoMode()) {
-  // This is a staff-supervised fictional pilot, never the public university
-  // admissions website. The dedicated demo domain starts at the role launcher.
-  app.use((_req, res, next) => {
-    res.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
-    next();
-  });
-  app.get('/', (_req, res) => res.redirect(302, '/demo/'));
-}
 // Installed PWAs are scoped under /staff/ and /student/. If an older bundle
 // resolves an authentication URL relative to that scope, normalize it back to
 // the canonical root API before routing so it cannot fall through to index.html.
@@ -170,3 +170,4 @@ async function start() {
   );
 }
 start();
+}

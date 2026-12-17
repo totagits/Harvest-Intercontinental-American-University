@@ -107,8 +107,8 @@ const operationalTables = [
 export class Operations {
   sql: DatabaseSync;
   constructor(public directory: string) {
-    fs.mkdirSync(directory, { recursive: true });
-    this.sql = new DatabaseSync(path.join(directory, 'operations.sqlite'));
+    if (directory !== ':memory:') fs.mkdirSync(directory, { recursive: true });
+    this.sql = new DatabaseSync(directory === ':memory:' ? directory : path.join(directory, 'operations.sqlite'));
     this.sql
       .exec(`PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY,applied_at TEXT NOT NULL);

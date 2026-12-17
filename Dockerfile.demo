@@ -1,0 +1,19 @@
+FROM node:24-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-fund --no-audit
+COPY . .
+RUN npm run build
+# Bundle the demo server only. The runtime starts the server directly.
+RUN ./node_modules/.bin/esbuild server/demoEntry.ts --bundle --platform=node --format=cjs --outfile=demo.cjs
+
+FROM node:24-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production HIAU_DEMO_MODE=isolated APP_URL=https://hiau-demo.totag.network DATA_DIR=/var/lib/hiau-demo-data PORT=3000
+RUN mkdir -p /var/lib/hiau-demo-data && chown node:node /var/lib/hiau-demo-data
+COPY --from=build /app/demo.cjs ./
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 3000
+HEALTHCHECK --interval=20s --timeout=5s --start-period=15s CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["node","demo.cjs"]

@@ -62,7 +62,7 @@ export function UniversityDemoLauncher({ roles, onEnter }: {
             <p className="text-sm leading-6 text-slate-700">All names, records, academic results and financial figures here are simulated. No real enrollment, tuition payment, official transcript, invitation or institutional approval is created.</p>
           </div>
           <div className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
-            <strong>Guided evaluation environment:</strong> Operational data is shared between visitors in this initial pilot. Do not enter personal information or use it as an official university service.
+            <strong>Your private demo session</strong> keeps changes across roles in this browser. Reset or sign out to erase them. Sessions expire after 30 minutes of inactivity or 45 minutes total. Use fictional information only.
           </div>
         </section>
         <section className="rounded-2xl border border-[#e1d5e5] bg-white p-6 shadow-lg">
@@ -89,7 +89,8 @@ export function UniversityDemoLauncher({ roles, onEnter }: {
   );
 }
 
-export function UniversityDemoRoleBar({ role, roles, onEnter }: {
+export function UniversityDemoRoleBar({ role, roles, onEnter, onReset }: {
+  onReset: () => Promise<void>;
   role: string;
   roles: UniversityDemoRole[];
   onEnter: (user: UserProfile) => void;
@@ -108,14 +109,14 @@ export function UniversityDemoRoleBar({ role, roles, onEnter }: {
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center gap-3">
         <span className="rounded bg-[#4a1249] px-2 py-1 text-xs font-black uppercase text-white">Fictional university demo</span>
         <span className="text-xs">Simulated records and transactions only — not an official academic or financial service.</span>
-        <label className="ml-auto flex items-center gap-2 text-xs font-bold">
+        <label className="flex flex-wrap items-center gap-2 text-xs font-bold">
           Switch workspace
           <select value={role} disabled={busy} onChange={event => void change(event.target.value)}
             className="max-w-52 rounded border border-amber-500 bg-white px-2 py-2 text-[#35103b]">
             {roles.map(person => <option key={person.role} value={person.role}>{person.label}</option>)}
           </select>
         </label>
-        <a href="/demo/" className="inline-flex items-center gap-1 text-xs font-bold underline"><RotateCcw className="h-3 w-3"/> Launcher</a>
+        <button type="button" disabled={busy} onClick={() => void onReset()} className="inline-flex items-center gap-1 text-xs font-bold underline"><RotateCcw className="h-3 w-3"/> Reset demo</button>
         {error && <span role="alert" className="text-xs font-bold text-red-700">{error}</span>}
       </div>
     </aside>

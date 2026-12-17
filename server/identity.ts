@@ -176,8 +176,8 @@ export function installIdentity(
     partnerInviteAllowed?: (email:string)=>boolean;
   },
 ) {
-  fs.mkdirSync(options.directory, { recursive: true });
-  const sql = new DatabaseSync(path.join(options.directory, 'identity.sqlite'));
+  if (options.directory !== ':memory:') fs.mkdirSync(options.directory, { recursive: true });
+  const sql = new DatabaseSync(options.directory === ':memory:' ? ':memory:' : path.join(options.directory, 'identity.sqlite'));
   sql.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password TEXT,role TEXT NOT NULL,disabled INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES accounts(id),csrf TEXT NOT NULL,created INTEGER NOT NULL,last_seen INTEGER NOT NULL,expires INTEGER NOT NULL);
@@ -371,7 +371,7 @@ export function installIdentity(
     if (!demoMode() || !isDemoHost(req.get('host')))
       return res.sendStatus(404);
     return res.json({
-      enabled: true, fictional: true, sharedPilot: true,
+      enabled: true, fictional: true, sharedPilot: options.directory !== ':memory:',
       roles: DEMO_ROLES.map(({ role, label }) => ({ role, label })),
     });
   });
@@ -399,6 +399,8 @@ export function installIdentity(
       digest(token), actor.id, csrf, timestamp, timestamp, timestamp + 45 * 60000,
     );
     setCookie(res, token, 45 * 60000);
+    res.locals.onDemoSession?.(digest(token));
+    res.locals.demoEntered = true;
     log(actor.id, 'FICTIONAL_DEMO_ROLE_ENTERED', persona.role);
     return res.json({ success: true, user: actor, csrf });
   });
@@ -746,6 +748,7 @@ export function installIdentity(
       .prepare('DELETE FROM sessions WHERE hash=?')
       .run(res.locals.sessionHash);
     setCookie(res, '', 0);
+    res.locals.onDemoLogout?.();
     return res.json({ success: true });
   });
   app.post('/api/auth/change-password', async (req, res) => {

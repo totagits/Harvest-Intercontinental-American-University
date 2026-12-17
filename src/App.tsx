@@ -27,6 +27,7 @@ import { resolveLeaderProfile } from './data/leadershipData';
 import { PortalHeader } from './components/portal/PortalHeader';
 import { PortalSidebar } from './components/portal/PortalSidebar';
 import { PortalLoginModal } from './components/portal/PortalLoginModal';
+import WorkspaceApp from './WorkspaceApp';
 import { UniversityDemoLauncher, UniversityDemoRoleBar, type UniversityDemoRole } from './components/portal/UniversityDemoLauncher';
 import { TaskManagementDashboard } from './components/portal/TaskManagementDashboard';
 import { IntegratedAnalyticsHub } from './components/portal/IntegratedAnalyticsHub';
@@ -89,7 +90,7 @@ export default function App() {
       .then(result => {
         if (!alive) return;
         setDemoRoles(Array.isArray(result.roles) ? result.roles : []);
-        setDemoStatus(result.enabled ? 'enabled' : 'disabled');
+        setDemoStatus(result.enabled && result.sharedPilot === false ? 'enabled' : 'disabled');
       })
       .catch(() => { if (alive) setDemoStatus('disabled'); });
     return () => { alive = false; };
@@ -102,6 +103,7 @@ export default function App() {
 
   // Read-only public profiles are managed by an authorized site administrator.
   useEffect(()=>{
+    if (isDemoRoute) return;
     let cancelled=false;
     fetch('/api/public/staff',{cache:'no-store'})
       .then(r=>r.ok?r.json():Promise.reject(new Error('staff directory unavailable')))
@@ -257,13 +259,13 @@ export default function App() {
     // Account activation is a one-time invite flow, not an authenticated
     // ERP navigation request. It must take priority even if another account
     // already has a session in this browser or installed PWA.
-    const activationRequested = params.has('activate');
+    const activationRequested = params.has('activate') && !isDemoRoute;
     let active = true;
     if (activationRequested) {
       setViewMode('public');
       setIsLoginModalOpen(true);
     }
-    fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
+    if (!isDemoRoute || demoStatus === 'enabled') fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
       if (!response.ok) throw new Error('No active session');
       const session = await response.json();
       if (!active) return;
@@ -278,16 +280,17 @@ export default function App() {
     }).catch(() => {
       if (active && (params.has('portal') || activationRequested || appKind!==null) && !isDemoRoute) setIsLoginModalOpen(true);
     });
-    const expire = () => { setSessionCsrf(''); setCurrentUser(null); setViewMode('public'); setIsLoginModalOpen(true); };
+    const expire = () => { setSessionCsrf(''); setCurrentUser(null); setViewMode('public'); setIsLoginModalOpen(!isDemoRoute); };
     window.addEventListener('gu:session-expired', expire);
     return () => { active = false; window.removeEventListener('gu:session-expired', expire); };
-  }, []);
+  }, [demoStatus, isDemoRoute]);
 
   // Revalidate the server session whenever the user returns to this PWA/tab.
   // Student and Staff apps currently share the HIAU origin, so another login in
   // the same browser can replace the cookie while this tab is still open.
   // Never leave a stale student UI running against a staff session (or vice versa).
   useEffect(() => {
+    if (isDemoRoute && demoStatus !== 'enabled') return;
     let checking = false;
     const revalidateSession = async () => {
       if (checking || document.visibilityState === 'hidden') return;
@@ -324,7 +327,7 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [appKind, currentUser?.id, currentUser?.role]);
+  }, [appKind, currentUser?.id, currentUser?.role, demoStatus, isDemoRoute]);
 
   // Fetch updated student and finance data for print documents
   const refreshStudentPrintData = async (): Promise<boolean> => {
@@ -385,7 +388,11 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    const result = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => null);
+    if (isDemoRoute && !result?.ok && result?.status !== 401) {
+      setPrintUnavailable('Could not reset this visit. Refresh the page and try again.');
+      return;
+    }
     setSessionCsrf('');
     setCurrentUser(null);
     setViewMode('public');
@@ -547,13 +554,13 @@ export default function App() {
         </div>
       )}
 
-      {/* RENDER PROTECTED ERP SUBSYSTEM VIEW */}
-      {viewMode === 'portal' && currentUser && canUseInstalledApp(currentUser.role) && (
+      {isDemoRoute && demoStatus === 'enabled' && viewMode === 'portal' && currentUser && (
+        <WorkspaceApp key={currentUser.id} demoUser={currentUser} onExit={handleLogout}
+          controls={<UniversityDemoRoleBar role={currentUser.role} roles={demoRoles}
+            onEnter={user => handleLoginSuccess(user, '')} onReset={handleLogout} />} />
+      )}
+      {!isDemoRoute && viewMode === 'portal' && currentUser && canUseInstalledApp(currentUser.role) && (
         <div className="hiau-erp-site flex flex-col min-h-screen bg-[#FAF8FB]">
-          {isDemoRoute && demoStatus==='enabled' && (
-            <UniversityDemoRoleBar role={currentUser.role} roles={demoRoles}
-              onEnter={user => handleLoginSuccess(user, '')} />
-          )}
           <PortalHeader
             installedAppKind={appKind}
             currentUser={currentUser}
