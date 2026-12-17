@@ -1,0 +1,39 @@
+name: HIAU isolated university demo validation
+on:
+  push:
+    branches:
+      - demo/hiau-university-isolated
+  pull_request:
+    branches:
+      - staging
+    paths:
+      - 'server/demo.ts'
+      - 'server/demo.test.ts'
+      - 'server/identity.ts'
+      - 'server.ts'
+      - 'src/App.tsx'
+      - 'src/components/portal/UniversityDemoLauncher.tsx'
+      - 'src/components/portal/PortalHeader.tsx'
+      - '.github/workflows/hiau-demo-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run lint
+      - name: Isolated demo safety and role tests
+        run: node --import tsx --test server/demo.test.ts
+      - name: Build
+        run: npm run build
