@@ -56,7 +56,7 @@ jobs:
           trap 'docker logs demo; docker rm -f demo; docker volume rm hiau-demo-data' EXIT
           root=http://127.0.0.1:3100
           host=hiau-demo.totag.network
-          curl -fsS --retry 8 --retry-connrefused "$root/api/health" > health.json
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 "$root/api/health" -o health.json
           jq -e --arg sha "$GITHUB_SHA" '.isolated and .demo and .commit == $sha' health.json
           curl -fsS -H "Host: $host" "$root/demo/" | grep 'id="root"'
           curl -fsS -H "Host: $host" "$root/api/demo/status" | jq -e '.sharedPilot == false and (.roles|length) == 7'
