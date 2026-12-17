@@ -35,7 +35,9 @@ export function assertDemoDeployment() {
   }
   const externalCredentialPrefixes = [
     'SMTP_', 'TWILIO_', 'SOXARA_', 'TEXTBEE_', 'AWS_ACCESS_KEY',
-    'S3_ACCESS_KEY', 'PAYMENT_', 'MTN_MOMO_', 'ORANGE_MONEY_',
+    'S3_', 'PAYMENT_', 'MTN_MOMO_', 'ORANGE_MONEY_',
+    'RESEND_', 'CALDAV_', 'GEMINI_', 'VAPID_', 'WEB_PUSH_',
+    'LECTURE_CAPTURE_', 'OCCUPANCY_FEED_', 'BACKUP_ENCRYPTION_',
   ];
   for (const key of Object.keys(process.env)) {
     if (externalCredentialPrefixes.some(prefix => key.startsWith(prefix)) && process.env[key]) {
