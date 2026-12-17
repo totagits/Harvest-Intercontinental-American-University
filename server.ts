@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Operations } from './server/operations';
+import { assertDemoDeployment, demoMode, seedDemoUniversity } from './server/demo';
 import { installIdentity } from './server/identity';
 import { installPlatform } from './server/platform';
 import { installWorkspaces } from './server/workspaces';
@@ -23,10 +24,12 @@ import {installPartnerDistribution} from './server/partnerDistribution';
 import {installPartnerEvents} from './server/partnerEvents';
 import {ensureStagingAcceptanceStudent} from './server/stagingAcceptanceStudent';
 
+assertDemoDeployment();
 const root = path.dirname(fileURLToPath(import.meta.url));
 const directory = process.env.DATA_DIR || path.join(root, 'data');
 const operations = new Operations(directory);
 operations.migrateLegacy();
+seedDemoUniversity(operations);
 let users = operations.users();
 const stagingAcceptanceStudent=ensureStagingAcceptanceStudent(operations,users);
 if(stagingAcceptanceStudent.created)
@@ -46,7 +49,7 @@ app.use((req,res,next)=>{
   next();
 });
 app.use((req, res, next) => {
-  if (/^\/api\/auth\//.test(req.path) || (req.path === '/api/applications' && req.method === 'POST'))
+  if (/^\/api\/(?:auth|demo)\//.test(req.path) || (req.path === '/api/applications' && req.method === 'POST'))
     return express.json({ limit: req.path === '/api/applications' ? '12kb' : '64kb' })(req, res, next);
   next();
 });
@@ -67,6 +70,7 @@ app.get('/api/health', (_req, res) =>
   res.json({
     status: 'ok',
     version: '0.4.0',
+    demo: demoMode(),
     schemaVersion: 1,
     commit: /^[0-9a-f]{40,64}$/i.test(deployedCommit) ? deployedCommit.toLowerCase() : null,
   }),
