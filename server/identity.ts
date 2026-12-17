@@ -557,6 +557,22 @@ export function installIdentity(
       (req.method === 'GET' && /^\/api\/localization\/published/.test(endpoint))
     )
       return next();
+    // A guided demo must never send real messages or accept public enrolment
+    // information, restore external backups, change demo identities or trigger
+    // external data synchronization.
+    if (demoMode() && (
+      (endpoint === '/api/applications' && req.method === 'POST') ||
+      (endpoint.startsWith('/api/identity/') && req.method !== 'GET') ||
+      (req.method !== 'GET' && (
+        endpoint === '/api/platform/test-email' ||
+        endpoint === '/api/platform/calendar/sync' ||
+        endpoint === '/api/platform/push' ||
+        endpoint === '/api/platform/backups/restore' ||
+        endpoint === '/api/localization/draft'
+      ))
+    )) return res.status(403).json({
+      error: 'This external or institutional action is disabled in the fictional demonstration.',
+    });
     if (endpoint === '/api/applications' && req.method === 'POST') {
       const key = 'admissions:' + req.socket.remoteAddress;
       if (!sameOrigin(req) || failLimit(key, 20))
