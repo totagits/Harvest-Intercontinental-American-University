@@ -23,6 +23,9 @@ import { setSessionCsrf } from './services/session';
 import { LanguagePicker, useLocalization } from './i18n/Localization';
 import type { UserProfile } from './types';
 import './styles/workspaces.css';
+import {StudentCoursePlanning} from './components/portal/StudentCoursePlanning';
+import {StudentAddDropWorkflow} from './components/portal/StudentAddDropWorkflow';
+import {StudentCourseBoard} from './components/portal/StudentCourseBoard';
 
 type Field = {
   name: string;
@@ -330,10 +333,14 @@ function ScaleEditor({ onAction }: any) {
   );
 }
 
-export default function WorkspaceApp() {
-  const [user, setUser] = useState<UserProfile | null>(null);
+export default function WorkspaceApp({demoUser, controls, onExit}: {
+  demoUser?: UserProfile; controls?: React.ReactNode; onExit?: () => Promise<void>;
+} = {}) {
+  const [user, setUser] = useState<UserProfile | null>(demoUser ?? null);
   const [state, setState] = useState<any>(null);
-  const [screen, setScreen] = useState('overview');
+  const initial: Record<string,string> = {registrar:'registry', admissions_officer:'admissions',
+    lecturer:'faculty', dean:'faculty', bursar:'finance', student:'student'};
+  const [screen, setScreen] = useState(demoUser ? initial[demoUser.role] || 'overview' : 'overview');
   const [login, setLogin] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -354,6 +361,11 @@ export default function WorkspaceApp() {
     }
   };
   useEffect(() => {
+    if (demoUser) {
+      window.scrollTo({top:0});
+      void load().finally(() => setLoading(false));
+      return;
+    }
     fetch('/api/auth/me')
       .then(async (r) => {
         if (r.ok) {
@@ -391,6 +403,7 @@ export default function WorkspaceApp() {
     return result.result;
   };
   const logout = async () => {
+    if (onExit) return onExit();
     await fetch('/api/auth/logout', { method: 'POST' });
     setSessionCsrf('');
     setState(null);
@@ -462,7 +475,12 @@ export default function WorkspaceApp() {
       id: 'account',
       label: 'Account & integrations',
       icon: Settings,
-      show: true,
+      show: !demoUser,
+    },
+    {id:'board', label:'Course board', icon:BookOpen, show: demoUser && permissions.student},
+    {
+      id: 'planning', label:'Planning & add/drop', icon: BookOpen,
+      show: demoUser && (permissions.student || permissions.registrar || permissions.finance),
     },
   ].filter((n) => n.show);
   const field = (
@@ -503,7 +521,7 @@ export default function WorkspaceApp() {
       const pdf = new jsPDF();
       let y = 22;
       pdf.setFontSize(19);
-      pdf.text('Harvest Intercontinental American University', 18, y);
+      pdf.text(demoUser ? 'FICTIONAL DEMO - NO ACADEMIC VALUE' : 'Harvest Intercontinental American University', 18, y);
       y += 12;
       pdf.setFontSize(11);
       for (const line of [
@@ -518,12 +536,13 @@ export default function WorkspaceApp() {
       ]) {
         if (y > 275) {
           pdf.addPage();
+          if (demoUser) pdf.text('FICTIONAL DEMO - NO ACADEMIC VALUE', 18, 10);
           y = 20;
         }
         pdf.text(pdf.splitTextToSize(line, 175), 18, y);
         y += 10;
       }
-      pdf.save('academic-record.pdf');
+      pdf.save(demoUser ? 'fictional-demo-record.pdf' : 'academic-record.pdf');
     } catch (e) {
       setError(
         e instanceof Error ? e.message : 'Could not generate academic record.',
@@ -532,7 +551,7 @@ export default function WorkspaceApp() {
   };
   return (
     <>
-      <div className="ws-app">
+      <div className={demoUser ? "ws-app hiau-demo" : "ws-app"}>
         {!user ? (
           <main className="ws-welcome">
             <div className="ws-brand">
@@ -563,7 +582,7 @@ export default function WorkspaceApp() {
               <div className="ws-brand">
                 <GraduationCap />
                 <strong>
-                  Harvest Intercontinental American University <small>Operations</small>
+                  Harvest Intercontinental American University <small>{demoUser ? 'Fictional demonstration' : 'Operations'}</small>
                 </strong>
               </div>
               <div className="ws-user">
@@ -593,13 +612,14 @@ export default function WorkspaceApp() {
                 </button>
               ))}
               <div className="ws-sidebar-note">
-                Staging environment
+                {demoUser ? 'Switch roles to follow the same fictional records. Reset to begin a new visit.' : <>Staging environment
                 <br />
                 Records are created through actual workflows. No sample records
-                are loaded.
+                are loaded.</>}
               </div>
             </aside>
             <main className="ws-main">
+              {controls && <div className="mb-5">{controls}</div>}
               <div className="ws-mobile-nav">
                 <label>
                   Workspace
@@ -645,6 +665,12 @@ export default function WorkspaceApp() {
                 </Panel>
               ) : (
                 <>
+                  {screen === 'board' && demoUser && permissions.student &&
+                    <StudentCourseBoard currentUser={user} onOpenStudentWorkspace={() => setScreen('planning')} />}
+                  {screen === 'planning' && demoUser && <>
+                    {(permissions.student || permissions.registrar) && <StudentCoursePlanning currentUser={user} />}
+                    <StudentAddDropWorkflow currentUser={user} onOpenCourseBoard={permissions.student ? () => setScreen('board') : undefined} mode={permissions.student?'student':permissions.registrar?'registrar':'finance'} />
+                  </>}
                   {screen === 'overview' && (
                     <>
                       <div className="ws-metrics">
@@ -660,7 +686,13 @@ export default function WorkspaceApp() {
                           </div>
                         ))}
                       </div>
-                      <Panel
+                      {demoUser ? <Panel title="Follow a fictional student">
+                        <ol className="ws-steps">
+                          <li><strong>Admissions and registration</strong><p>Approve Jordan Sample as Admissions Officer. Switch to Registrar to admit Jordan and enroll them in a section.</p></li>
+                          <li><strong>Student accounts</strong><p>Record a simulated receipt for Amina as Bursar. Reconcile it as Administrator, then check the student balance.</p></li>
+                          <li><strong>Teaching and results</strong><p>Submit a DEMO-110 grade as Lecturer. Publish it as Registrar, then view it as University Student.</p></li>
+                        </ol>
+                      </Panel> : <Panel
                         title="Build your university’s operational records"
                         detail="This environment starts empty. Workspaces show only records created by authorized users."
                       >
@@ -696,7 +728,7 @@ export default function WorkspaceApp() {
                           testing. Live email, banking, AI, and storage
                           integrations remain separate configuration steps.
                         </p>
-                      </Panel>
+                      </Panel>}
                       <Panel title="Your recent activity">
                         <Table
                           rows={state.audit.slice(0, 8)}
@@ -856,7 +888,7 @@ export default function WorkspaceApp() {
                       </Panel>
                       <Panel
                         title="Teaching sections"
-                        detail="Invite faculty accounts in Account & integrations before assigning a section."
+                        detail={demoUser ? "Assign a fictional faculty member to each section." : "Invite faculty accounts in Account & integrations before assigning a section."}
                       >
                         {forms({
                           title: 'Create section',
@@ -881,7 +913,10 @@ export default function WorkspaceApp() {
                             ),
                             field('code', 'Section code'),
                             field('capacity', 'Capacity', 'number'),
-                            field('location', 'Room / location'),
+                            {name:'deliveryMode',label:'Delivery mode',options:['classroom','hybrid','online'].map(value=>({value,label:value}))},
+                            field('location', 'Campus for in-person classes', 'text', true),
+                            field('classroom', 'Classroom for in-person classes', 'text', true),
+                            field('onlineClassroom', 'Virtual room for online or hybrid classes', 'text', true),
                             field('schedule', 'Teaching schedule'),
                           ],
                         })}
@@ -1059,8 +1094,8 @@ export default function WorkspaceApp() {
                           ]}
                         />
                         <p className="campus-muted">
-                          Invite a student account using the admitted student’s
-                          email to link the workspace automatically.
+                          {demoUser ? 'Use Amina Example to see the linked student workspace. Invitations are disabled.' :
+                            'Invite a student account using the admitted student’s email to link the workspace automatically.'}
                         </p>
                       </Panel>
                       <Panel title="Registrar-assisted registration">
@@ -1338,7 +1373,7 @@ export default function WorkspaceApp() {
                           )}
                         </Panel>
                         <Panel title="Course registration">
-                          {forms({
+                          {demoUser ? <button className="campus-button" onClick={() => setScreen('planning')}>Plan courses and request add/drop</button> : forms({
                             title: 'Register in an open section',
                             action: 'register',
                             fields: [
@@ -1381,7 +1416,7 @@ export default function WorkspaceApp() {
                               {
                                 label: 'Drop',
                                 render: (r: any) =>
-                                  r.status === 'enrolled' && !gradeFor(r.id)
+                                  !demoUser && r.status === 'enrolled' && !gradeFor(r.id)
                                     ? forms({
                                         title: 'Request course drop',
                                         action: 'drop',
@@ -1484,8 +1519,8 @@ export default function WorkspaceApp() {
                                 currency(i.balance_cents),
                             ),
                             field(
-                              'reference',
-                              'Unique bank / receipt reference',
+                              'externalReference',
+                              demoUser ? 'Simulated bank / receipt reference' : 'Bank / receipt reference',
                             ),
                             field('amount', 'Received amount (USD)', 'number'),
                             {

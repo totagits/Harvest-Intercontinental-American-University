@@ -27,6 +27,8 @@ import { resolveLeaderProfile } from './data/leadershipData';
 import { PortalHeader } from './components/portal/PortalHeader';
 import { PortalSidebar } from './components/portal/PortalSidebar';
 import { PortalLoginModal } from './components/portal/PortalLoginModal';
+import WorkspaceApp from './WorkspaceApp';
+import { UniversityDemoLauncher, UniversityDemoRoleBar, type UniversityDemoRole } from './components/portal/UniversityDemoLauncher';
 import { TaskManagementDashboard } from './components/portal/TaskManagementDashboard';
 import { IntegratedAnalyticsHub } from './components/portal/IntegratedAnalyticsHub';
 import { FacultyAdminDashboard } from './components/portal/FacultyAdminDashboard';
@@ -72,6 +74,27 @@ import {
 export default function App() {
   // Current view mode: 'public' or 'portal'
   const [viewMode, setViewMode] = useState<'public' | 'portal'>('public');
+  // The demo route is an alternative entry to the REAL HIAU operational ERP.
+  // Only the isolated demo host can activate its role launcher.
+  const isDemoRoute = window.location.pathname === '/demo' || window.location.pathname.startsWith('/demo/');
+  const [demoStatus, setDemoStatus] = useState<'loading' | 'enabled' | 'disabled'>(isDemoRoute ? 'loading' : 'disabled');
+  const [demoRoles, setDemoRoles] = useState<UniversityDemoRole[]>([]);
+  useEffect(() => {
+    if (!isDemoRoute) return;
+    let alive = true;
+    fetch('/api/demo/status', { credentials: 'same-origin', cache: 'no-store' })
+      .then(async response => {
+        if (!response.ok) throw Error('Demo unavailable.');
+        return response.json();
+      })
+      .then(result => {
+        if (!alive) return;
+        setDemoRoles(Array.isArray(result.roles) ? result.roles : []);
+        setDemoStatus(result.enabled && result.sharedPilot === false ? 'enabled' : 'disabled');
+      })
+      .catch(() => { if (alive) setDemoStatus('disabled'); });
+    return () => { alive = false; };
+  }, [isDemoRoute]);
   const [activePublicSection, setActivePublicSection] = useState('hero');
   const [activeLeaderProfileId, setActiveLeaderProfileId] = useState<string | null>(null);
   const [publishedStaff,setPublishedStaff]=useState<PublicStaffEntry[]>([]);
@@ -80,6 +103,7 @@ export default function App() {
 
   // Read-only public profiles are managed by an authorized site administrator.
   useEffect(()=>{
+    if (isDemoRoute) return;
     let cancelled=false;
     fetch('/api/public/staff',{cache:'no-store'})
       .then(r=>r.ok?r.json():Promise.reject(new Error('staff directory unavailable')))
@@ -235,13 +259,13 @@ export default function App() {
     // Account activation is a one-time invite flow, not an authenticated
     // ERP navigation request. It must take priority even if another account
     // already has a session in this browser or installed PWA.
-    const activationRequested = params.has('activate');
+    const activationRequested = params.has('activate') && !isDemoRoute;
     let active = true;
     if (activationRequested) {
       setViewMode('public');
       setIsLoginModalOpen(true);
     }
-    fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
+    if (!isDemoRoute || demoStatus === 'enabled') fetch('/api/auth/me', { credentials: 'same-origin' }).then(async response => {
       if (!response.ok) throw new Error('No active session');
       const session = await response.json();
       if (!active) return;
@@ -251,21 +275,22 @@ export default function App() {
       if (activationRequested) {
         setViewMode('public');
         setIsLoginModalOpen(true);
-      } else if ((params.has('portal')||appKind!==null)&&canUseInstalledApp(session.user.role)) setViewMode('portal');
+      } else if ((params.has('portal')||appKind!==null||isDemoRoute)&&canUseInstalledApp(session.user.role)) setViewMode('portal');
       else if(appKind!==null)setViewMode('public');
     }).catch(() => {
-      if (active && (params.has('portal') || activationRequested || appKind!==null)) setIsLoginModalOpen(true);
+      if (active && (params.has('portal') || activationRequested || appKind!==null) && !isDemoRoute) setIsLoginModalOpen(true);
     });
-    const expire = () => { setSessionCsrf(''); setCurrentUser(null); setViewMode('public'); setIsLoginModalOpen(true); };
+    const expire = () => { setSessionCsrf(''); setCurrentUser(null); setViewMode('public'); setIsLoginModalOpen(!isDemoRoute); };
     window.addEventListener('gu:session-expired', expire);
     return () => { active = false; window.removeEventListener('gu:session-expired', expire); };
-  }, []);
+  }, [demoStatus, isDemoRoute]);
 
   // Revalidate the server session whenever the user returns to this PWA/tab.
   // Student and Staff apps currently share the HIAU origin, so another login in
   // the same browser can replace the cookie while this tab is still open.
   // Never leave a stale student UI running against a staff session (or vice versa).
   useEffect(() => {
+    if (isDemoRoute && demoStatus !== 'enabled') return;
     let checking = false;
     const revalidateSession = async () => {
       if (checking || document.visibilityState === 'hidden') return;
@@ -302,7 +327,7 @@ export default function App() {
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [appKind, currentUser?.id, currentUser?.role]);
+  }, [appKind, currentUser?.id, currentUser?.role, demoStatus, isDemoRoute]);
 
   // Fetch updated student and finance data for print documents
   const refreshStudentPrintData = async (): Promise<boolean> => {
@@ -363,7 +388,11 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+    const result = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => null);
+    if (isDemoRoute && !result?.ok && result?.status !== 401) {
+      setPrintUnavailable('Could not reset this visit. Refresh the page and try again.');
+      return;
+    }
     setSessionCsrf('');
     setCurrentUser(null);
     setViewMode('public');
@@ -417,6 +446,7 @@ export default function App() {
 
   const handleOpenPrintModal = async (docType: 'registration_plan' | 'transcript' | 'financial_statement') => {
     setPrintUnavailable(null);
+    if (isDemoRoute) { setPrintUnavailable('This is a fictional university demonstration. Official-looking academic and financial documents cannot be issued from demo records.'); return; }
     if (await refreshStudentPrintData()) {
       setPrintDocType(docType);
     } else {
@@ -430,8 +460,22 @@ export default function App() {
         <DedicatedAppEntry kind={appKind} currentUser={currentUser}
           onSignIn={()=>setIsLoginModalOpen(true)} onSignOut={()=>void handleLogout()}/>
       )}
+      {/* Demo landing uses the same operational application, never a mock ERP. */}
+      {viewMode === 'public' && appKind===null && isDemoRoute && (
+        demoStatus === 'enabled'
+          ? <UniversityDemoLauncher roles={demoRoles} onEnter={user => handleLoginSuccess(user, '')} />
+          : <main className="flex min-h-screen items-center justify-center bg-[#faf8fb] p-6">
+              <section className="max-w-xl rounded-xl border border-purple-200 bg-white p-8 text-center">
+                <h1 className="text-2xl font-bold text-[#4a1249]">HIAU University Demonstration</h1>
+                <p className="mt-3 text-slate-700">{demoStatus==='loading'
+                  ? 'Checking isolated demonstration availability…'
+                  : 'The isolated demonstration is not enabled on this server.'}</p>
+                <a href="/" className="mt-4 inline-block text-sm font-bold text-[#4a1249] underline">University website</a>
+              </section>
+            </main>
+      )}
       {/* RENDER PUBLIC WEBSITE VIEW */}
-      {viewMode === 'public' && appKind===null && (
+      {viewMode === 'public' && appKind===null && !isDemoRoute && (
         <div className="hiau-public-site flex flex-col min-h-screen bg-[#FAF8FB]">
           <PublicNavbar
             onOpenPortal={handleOpenPortal}
@@ -510,8 +554,12 @@ export default function App() {
         </div>
       )}
 
-      {/* RENDER PROTECTED ERP SUBSYSTEM VIEW */}
-      {viewMode === 'portal' && currentUser && canUseInstalledApp(currentUser.role) && (
+      {isDemoRoute && demoStatus === 'enabled' && viewMode === 'portal' && currentUser && (
+        <WorkspaceApp key={currentUser.id} demoUser={currentUser} onExit={handleLogout}
+          controls={<UniversityDemoRoleBar role={currentUser.role} roles={demoRoles}
+            onEnter={user => handleLoginSuccess(user, '')} onReset={handleLogout} />} />
+      )}
+      {!isDemoRoute && viewMode === 'portal' && currentUser && canUseInstalledApp(currentUser.role) && (
         <div className="hiau-erp-site flex flex-col min-h-screen bg-[#FAF8FB]">
           <PortalHeader
             installedAppKind={appKind}
@@ -661,8 +709,8 @@ export default function App() {
           <footer className="bg-[#4A1249] text-purple-100 border-t border-[#C39A53]/40 py-5 text-center text-xs">
             <div className="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2">
               <span className="text-[#C39A53] font-semibold">Harvest Intercontinental American University ERP Subsystem • Republic of Liberia</span>
-              <span className="text-purple-200">Staging evaluation · Accreditation details subject to official verification</span>
-              <span className="text-amber-200 font-mono text-[11px]">Secure login required · Test data only</span>
+              <span className="text-purple-200">{isDemoRoute ? 'Fictional university demo · Not an official service' : 'Staging evaluation · Accreditation details subject to official verification'}</span>
+              <span className="text-amber-200 font-mono text-[11px]">{isDemoRoute ? 'Simulated records · No real payments' : 'Secure login required · Test data only'}</span>
             </div>
           </footer>
         </div>

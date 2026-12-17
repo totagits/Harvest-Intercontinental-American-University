@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sendMail, integrationStatus } from './integrations';
+import { DEMO_ROLES, demoMode, isDemoHost } from './demo';
 
 export const roles = [
   'super_admin',
@@ -175,8 +176,8 @@ export function installIdentity(
     partnerInviteAllowed?: (email:string)=>boolean;
   },
 ) {
-  fs.mkdirSync(options.directory, { recursive: true });
-  const sql = new DatabaseSync(path.join(options.directory, 'identity.sqlite'));
+  if (options.directory !== ':memory:') fs.mkdirSync(options.directory, { recursive: true });
+  const sql = new DatabaseSync(options.directory === ':memory:' ? ':memory:' : path.join(options.directory, 'identity.sqlite'));
   sql.exec(`PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY,email TEXT UNIQUE NOT NULL,password TEXT,role TEXT NOT NULL,disabled INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS sessions(hash TEXT PRIMARY KEY,user_id TEXT NOT NULL REFERENCES accounts(id),csrf TEXT NOT NULL,created INTEGER NOT NULL,last_seen INTEGER NOT NULL,expires INTEGER NOT NULL);
@@ -362,6 +363,48 @@ export function installIdentity(
       ? res.json({ user: actor, csrf: session.csrf })
       : res.status(401).json({ error: 'Sign in to continue.' });
   });
+  // A single, guarded installation can enter fictional demo identities without
+  // passwords. This code is unreachable in institutional/staging deployments.
+  // Authorization for all subsequent workspace calls still comes from the
+  // server-side session and the existing role permissions.
+  app.get('/api/demo/status', (req, res) => {
+    if (!demoMode() || !isDemoHost(req.get('host')))
+      return res.sendStatus(404);
+    return res.json({
+      enabled: true, fictional: true, sharedPilot: options.directory !== ':memory:',
+      roles: DEMO_ROLES.map(({ role, label }) => ({ role, label })),
+    });
+  });
+
+  app.post('/api/demo/enter', (req, res) => {
+    if (!demoMode() || !isDemoHost(req.get('host')))
+      return res.sendStatus(404);
+    if (!sameOrigin(req))
+      return res.status(403).json({ error: 'Untrusted request origin.' });
+    const requested = typeof req.body?.role === 'string' ? req.body.role : '';
+    const persona = DEMO_ROLES.find(entry => entry.role === requested);
+    if (!persona)
+      return res.status(400).json({ error: 'Select a supported fictional university role.' });
+    const account = sql.prepare('SELECT * FROM accounts WHERE email=?').get(persona.email) as any;
+    const actor = publicActor(account);
+    if (!actor || actor.role !== persona.role || account.password !== null)
+      return res.status(503).json({ error: 'The fictional demo account is not available.' });
+    const token = crypto.randomBytes(32).toString('hex');
+    const csrf = crypto.randomBytes(24).toString('hex');
+    const timestamp = Date.now();
+    const old = cookieValue(req);
+    if (old && /^[a-f0-9]{64}$/.test(old))
+      sql.prepare('DELETE FROM sessions WHERE hash=?').run(digest(old));
+    sql.prepare('INSERT INTO sessions VALUES(?,?,?,?,?,?)').run(
+      digest(token), actor.id, csrf, timestamp, timestamp, timestamp + 45 * 60000,
+    );
+    setCookie(res, token, 45 * 60000);
+    res.locals.onDemoSession?.(digest(token));
+    res.locals.demoEntered = true;
+    log(actor.id, 'FICTIONAL_DEMO_ROLE_ENTERED', persona.role);
+    return res.json({ success: true, user: actor, csrf });
+  });
+
   app.post('/api/auth/login', async (req, res) => {
     if (!sameOrigin(req))
       return res.status(403).json({ error: 'Untrusted request origin.' });
@@ -516,6 +559,22 @@ export function installIdentity(
       (req.method === 'GET' && /^\/api\/localization\/published/.test(endpoint))
     )
       return next();
+    // A guided demo must never send real messages or accept public enrolment
+    // information, restore external backups, change demo identities or trigger
+    // external data synchronization.
+    if (demoMode() && (
+      (endpoint === '/api/applications' && req.method === 'POST') ||
+      (endpoint.startsWith('/api/identity/') && req.method !== 'GET') ||
+      (req.method !== 'GET' && (
+        endpoint === '/api/platform/test-email' ||
+        endpoint === '/api/platform/calendar/sync' ||
+        endpoint === '/api/platform/push' ||
+        endpoint === '/api/platform/backups/restore' ||
+        endpoint === '/api/localization/draft'
+      ))
+    )) return res.status(403).json({
+      error: 'This external or institutional action is disabled in the fictional demonstration.',
+    });
     if (endpoint === '/api/applications' && req.method === 'POST') {
       const key = 'admissions:' + req.socket.remoteAddress;
       if (!sameOrigin(req) || failLimit(key, 20))
@@ -689,6 +748,7 @@ export function installIdentity(
       .prepare('DELETE FROM sessions WHERE hash=?')
       .run(res.locals.sessionHash);
     setCookie(res, '', 0);
+    res.locals.onDemoLogout?.();
     return res.json({ success: true });
   });
   app.post('/api/auth/change-password', async (req, res) => {
@@ -864,7 +924,7 @@ export function installIdentity(
     const department=String(req.body.department||'').trim().slice(0,120);
     const scopeType=String(req.body.scopeType||'university').trim();
     const scopeValue=String(req.body.scopeValue||'').trim().slice(0,160);
-    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set(req.body.roles.filter((key:any)=>typeof key==='string'))):[];
+    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set<string>(req.body.roles.filter((key:any):key is string=>typeof key==='string'))):[];
     const approvalLimit=req.body.approvalLimitCents===null||req.body.approvalLimitCents===''?null:Number(req.body.approvalLimitCents);
     if(!title||!code||!['university','campus','college','department','program','course'].includes(scopeType)||
       !roleKeys.length||!roleKeys.every((key:any)=>functionalRoleKeys.has(key))||
@@ -896,7 +956,7 @@ export function installIdentity(
     const scopeValue=String(req.body.scopeValue??current.scope_value).trim().slice(0,160);
     const active=typeof req.body.active==='boolean'?req.body.active:!!current.active;
     const canDelegate=typeof req.body.canDelegate==='boolean'?req.body.canDelegate:!!current.can_delegate;
-    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set(req.body.roles.filter((key:any)=>typeof key==='string'))):
+    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set<string>(req.body.roles.filter((key:any):key is string=>typeof key==='string'))):
       (sql.prepare('SELECT role_key FROM position_roles WHERE position_id=?').all(current.id) as any[]).map(row=>row.role_key);
     const approvalLimit=req.body.approvalLimitCents===null||req.body.approvalLimitCents===''?null:
       req.body.approvalLimitCents===undefined?current.approval_limit_cents:Number(req.body.approvalLimitCents);
