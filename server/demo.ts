@@ -77,9 +77,7 @@ export function seedDemoUniversity(store: Operations) {
   const user = (role: string) => profiles.find(p => p.role === role)!;
   const uuid = () => crypto.randomUUID();
   const timestamp = new Date().toISOString();
-  store.transaction(() => {
-    store.saveUsers(profiles);
-  });
+  store.saveUsers(profiles);
   // All fixtures below are fictional and deliberately use DEMO identifiers.
   store.transaction(() => {
     const program = uuid(), term = uuid(), firstCourse = uuid(), secondCourse = uuid();
