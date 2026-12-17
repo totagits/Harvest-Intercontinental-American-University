@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { sendMail, integrationStatus } from './integrations';
+import { DEMO_ROLES, demoMode, isDemoHost } from './demo';
 
 export const roles = [
   'super_admin',
@@ -362,6 +363,46 @@ export function installIdentity(
       ? res.json({ user: actor, csrf: session.csrf })
       : res.status(401).json({ error: 'Sign in to continue.' });
   });
+  // A single, guarded installation can enter fictional demo identities without
+  // passwords. This code is unreachable in institutional/staging deployments.
+  // Authorization for all subsequent workspace calls still comes from the
+  // server-side session and the existing role permissions.
+  app.get('/api/demo/status', (req, res) => {
+    if (!demoMode() || !isDemoHost(req.get('host')))
+      return res.sendStatus(404);
+    return res.json({
+      enabled: true, fictional: true, sharedPilot: true,
+      roles: DEMO_ROLES.map(({ role, label }) => ({ role, label })),
+    });
+  });
+
+  app.post('/api/demo/enter', (req, res) => {
+    if (!demoMode() || !isDemoHost(req.get('host')))
+      return res.sendStatus(404);
+    if (!sameOrigin(req))
+      return res.status(403).json({ error: 'Untrusted request origin.' });
+    const requested = typeof req.body?.role === 'string' ? req.body.role : '';
+    const persona = DEMO_ROLES.find(entry => entry.role === requested);
+    if (!persona)
+      return res.status(400).json({ error: 'Select a supported fictional university role.' });
+    const account = sql.prepare('SELECT * FROM accounts WHERE email=?').get(persona.email) as any;
+    const actor = publicActor(account);
+    if (!actor || actor.role !== persona.role || account.password !== null)
+      return res.status(503).json({ error: 'The fictional demo account is not available.' });
+    const token = crypto.randomBytes(32).toString('hex');
+    const csrf = crypto.randomBytes(24).toString('hex');
+    const timestamp = Date.now();
+    const old = cookieValue(req);
+    if (old && /^[a-f0-9]{64}$/.test(old))
+      sql.prepare('DELETE FROM sessions WHERE hash=?').run(digest(old));
+    sql.prepare('INSERT INTO sessions VALUES(?,?,?,?,?,?)').run(
+      digest(token), actor.id, csrf, timestamp, timestamp, timestamp + 45 * 60000,
+    );
+    setCookie(res, token, 45 * 60000);
+    log(actor.id, 'FICTIONAL_DEMO_ROLE_ENTERED', persona.role);
+    return res.json({ success: true, user: actor, csrf });
+  });
+
   app.post('/api/auth/login', async (req, res) => {
     if (!sameOrigin(req))
       return res.status(403).json({ error: 'Untrusted request origin.' });
