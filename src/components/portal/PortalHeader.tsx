@@ -38,7 +38,7 @@ export const PortalHeader: React.FC<PortalHeaderProps> = ({
             <ArrowLeft className="h-4 w-4" aria-hidden="true"/> Public university website
           </button>
           <div className="flex w-full items-center justify-end gap-1 text-xs text-slate-600 sm:w-auto sm:flex-wrap sm:gap-3">
-            <span className="mr-auto rounded-full border border-[#e6dce7] bg-white px-2 py-1 text-[11px] font-semibold text-[#4a1249] sm:mr-0 sm:px-2.5 sm:text-xs">Staging</span>
+            <span className="mr-auto rounded-full border border-[#e6dce7] bg-white px-2 py-1 text-[11px] font-semibold text-[#4a1249] sm:mr-0 sm:px-2.5 sm:text-xs">{window.location.pathname.startsWith('/demo') ? 'DEMO' : 'Staging'}</span>
             <span className="hidden sm:inline">Signed in as {currentUser.name}</span>
             <span className="hidden sm:inline-flex">{installedAppKind&&<PwaInstallControl kind={installedAppKind} compact/>}</span>
             {!installedAppKind&&<a href={currentUser.role==='student'?'/student/':'/staff/'}
