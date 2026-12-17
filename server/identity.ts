@@ -921,7 +921,7 @@ export function installIdentity(
     const department=String(req.body.department||'').trim().slice(0,120);
     const scopeType=String(req.body.scopeType||'university').trim();
     const scopeValue=String(req.body.scopeValue||'').trim().slice(0,160);
-    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set(req.body.roles.filter((key:any)=>typeof key==='string'))):[];
+    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set<string>(req.body.roles.filter((key:any):key is string=>typeof key==='string'))):[];
     const approvalLimit=req.body.approvalLimitCents===null||req.body.approvalLimitCents===''?null:Number(req.body.approvalLimitCents);
     if(!title||!code||!['university','campus','college','department','program','course'].includes(scopeType)||
       !roleKeys.length||!roleKeys.every((key:any)=>functionalRoleKeys.has(key))||
@@ -953,7 +953,7 @@ export function installIdentity(
     const scopeValue=String(req.body.scopeValue??current.scope_value).trim().slice(0,160);
     const active=typeof req.body.active==='boolean'?req.body.active:!!current.active;
     const canDelegate=typeof req.body.canDelegate==='boolean'?req.body.canDelegate:!!current.can_delegate;
-    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set(req.body.roles.filter((key:any)=>typeof key==='string'))):
+    const roleKeys=Array.isArray(req.body.roles)?Array.from(new Set<string>(req.body.roles.filter((key:any):key is string=>typeof key==='string'))):
       (sql.prepare('SELECT role_key FROM position_roles WHERE position_id=?').all(current.id) as any[]).map(row=>row.role_key);
     const approvalLimit=req.body.approvalLimitCents===null||req.body.approvalLimitCents===''?null:
       req.body.approvalLimitCents===undefined?current.approval_limit_cents:Number(req.body.approvalLimitCents);
