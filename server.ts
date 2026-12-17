@@ -40,6 +40,15 @@ if(stagingAcceptanceStudent.created)
     stagingAcceptanceStudent.termTitle,
   );
 const app = express();
+if (demoMode()) {
+  // This is a staff-supervised fictional pilot, never the public university
+  // admissions website. The dedicated demo domain starts at the role launcher.
+  app.use((_req, res, next) => {
+    res.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+    next();
+  });
+  app.get('/', (_req, res) => res.redirect(302, '/demo/'));
+}
 // Installed PWAs are scoped under /staff/ and /student/. If an older bundle
 // resolves an authentication URL relative to that scope, normalize it back to
 // the canonical root API before routing so it cannot fall through to index.html.
